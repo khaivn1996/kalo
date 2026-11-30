@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="vi">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light">
+    <title>Kola · Tin nhắn</title>
+    <link rel="stylesheet" href="/app.css">
+    <script src="/app.js" defer></script>
+</head>
+<body>
+    <div class="shell" id="shell">
+        <aside class="rail" aria-label="Kola">
+            <div class="mark" aria-label="Kola">K</div>
+            <button class="rail-button" type="button" title="Danh sách trò chuyện" aria-label="Danh sách trò chuyện">
+                <svg width="23" height="23" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M19 4H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h2v3l4-3h8a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2Z" stroke="currentColor" stroke-width="1.6"/><path d="M7 9h10M7 13h7" stroke="currentColor" stroke-linecap="round" stroke-width="1.6"/></svg>
+            </button>
+            <div class="self" title="Tài khoản mẫu">K</div>
+        </aside>
+        <aside class="sidebar" aria-label="Cuộc trò chuyện">
+            <header class="sidebar-header">
+                <span class="eyebrow">KOLA MESSENGER</span>
+                <h1>Tin nhắn</h1>
+                <label class="search">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5" stroke="currentColor" stroke-width="1.8"/><path d="m15 15 4 4" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/></svg>
+                    <input id="search" type="search" aria-label="Tìm cuộc trò chuyện" placeholder="Tìm cuộc trò chuyện" autocomplete="off">
+                </label>
+            </header>
+            <div id="threads" class="threads"></div>
+            <div class="sidebar-footer"><span class="indicator"></span> Dữ liệu mẫu · Chạy cục bộ</div>
+        </aside>
+        <main class="chat">
+            <header class="chat-header">
+                <button id="back" type="button" title="Quay lại" aria-label="Quay lại">‹</button>
+                <div class="avatar teal" id="avatar" aria-hidden="true">K</div>
+                <div class="chat-title"><h2 id="name">Kola</h2><p>Cuộc trò chuyện mẫu</p></div>
+                <button class="secondary" id="sample" type="button" disabled>Nhận tin mẫu</button>
+            </header>
+            <div class="history">
+                <div class="date"><span>HỘI THOẠI MẪU</span></div>
+                <div id="messages" class="messages" role="log" aria-label="Tin nhắn" aria-relevant="additions"></div>
+            </div>
+            <div class="composer">
+                <p id="status" role="status"></p>
+                <form id="composer">
+                    <input id="text" aria-label="Soạn tin nhắn" placeholder="Soạn tin nhắn…" autocomplete="off" disabled>
+                    <button id="send" type="submit" disabled>Gửi <span aria-hidden="true">↗</span></button>
+                </form>
+                <p class="disclaimer">Bản thử nghiệm · Không gửi tin nhắn thật</p>
+            </div>
+        </main>
+    </div>
+</body>
+</html>
