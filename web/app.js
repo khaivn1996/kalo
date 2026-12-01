@@ -19,17 +19,19 @@ const ui = {
 let threads = [];
 let active = null;
 let busy = false;
-let refreshing = false;
+let refreshJob = null;
+let reload = false;
 let hasData = false;
+let previous = null;
+let composing = false;
+let imeEnter = false;
 
 async function request(path, body) {
-    const options = body === undefined
-        ? { cache: "no-store" }
-        : {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(body),
-        };
+    const options = {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+    };
     const response = await fetch(path, options);
     if (response.status === 204) return null;
     const data = await response.json();
@@ -65,11 +67,13 @@ function renderThreads() {
 }
 
 function renderThread(thread) {
+    if (ui.messages.dataset.thread === String(thread.id)
+        && ui.messages.dataset.last === String(thread.messages.at(-1)?.id)
+        && ui.messages.dataset.epoch === previous?.epoch) return;
     ui.name.textContent = thread.name;
     ui.avatar.textContent = thread.initials;
     ui.avatar.className = "avatar " + thread.tone;
-    if (ui.messages.dataset.thread === String(thread.id)
-        && ui.messages.dataset.last === String(thread.messages.at(-1)?.id)) return;
+    ui.messages.dataset.epoch = previous?.epoch;
     ui.messages.dataset.thread = thread.id;
     ui.messages.dataset.last = String(thread.messages.at(-1)?.id);
     ui.messages.replaceChildren(...thread.messages.map((message) => (
@@ -85,35 +89,58 @@ function controls() {
     ui.input.disabled = !active || !hasData;
 }
 
-async function refresh() {
-    if (refreshing || busy) return;
-    refreshing = true;
-    try {
-        await load();
-    } catch {
-        if (!hasData) ui.status.textContent = "Chưa kết nối được với Kola trên máy này. Trang sẽ thử lại.";
-    } finally {
-        refreshing = false;
+function refresh(force = false) {
+    if (busy && !force) return Promise.resolve();
+    reload = true;
+    if (!refreshJob) {
+        refreshJob = (async () => {
+            while (reload) {
+                reload = false;
+                try {
+                    await load();
+                } catch {
+                    if (!hasData) ui.status.textContent = "Chưa kết nối được với Kola trên máy này. Trang sẽ thử lại.";
+                }
+            }
+        })().finally(() => { refreshJob = null; });
     }
+    return refreshJob;
 }
 
 async function load() {
-    const nextThreads = await request("/api/threads");
-    if (nextThreads.length && active === null) active = nextThreads[0].id;
-    const id = active;
-    if (id !== null) {
-        const thread = await request("/api/threads/" + id);
-        if (id !== active) return;
-        const visible = ui.shell.classList.contains("show-chat") || !matchMedia("(max-width: 730px)").matches;
-        if (visible && thread.unread) {
-            await request("/api/threads/" + id + "/read", {});
-            if (id !== active) return;
-            const summary = nextThreads.find((entry) => entry.id === id);
-            if (summary) summary.unread = 0;
-        }
-        renderThread(thread);
+    const selection = active ?? 0;
+    const path = "/api/snapshot/" + selection;
+    const cached = previous?.path === path ? previous : null;
+    const response = await fetch(path, {
+        cache: "no-store",
+        headers: cached?.tag ? { "If-None-Match": cached.tag } : {},
+    });
+    if (!response.ok && response.status !== 304) throw new Error("Không thể tải hộp thư.");
+    const data = response.status === 304 ? cached.data : await response.json();
+    if (selection !== (active ?? 0)) return;
+    if (response.status !== 304) {
+        const tag = response.headers.get("ETag");
+        previous = { path, tag, data, epoch: tag?.split("-")[0] };
     }
-    const changed = JSON.stringify(threads) !== JSON.stringify(nextThreads);
+
+    const thread = data.thread;
+    if (active === null) active = thread.id;
+    const visible = ui.shell.classList.contains("show-chat") || !matchMedia("(max-width: 730px)").matches;
+    const nextThreads = data.threads;
+    if (visible && thread.unread) {
+        try {
+            await request("/api/threads/" + thread.id + "/read", {
+                through: thread.messages.at(-1)?.id,
+            });
+        } catch {
+            // A message can arrive between reading the snapshot and marking it.
+            // The next refresh will pick up that message without marking it prematurely.
+        }
+        if (thread.id !== active) return;
+    }
+
+    renderThread(thread);
+    const changed = threads !== nextThreads;
     threads = nextThreads;
     if (!hasData || changed) renderThreads();
     if (!hasData) ui.status.textContent = "";
@@ -131,7 +158,7 @@ async function operate(callback, success) {
         await callback("/api/threads/" + id);
         if (active === id) {
             ui.status.textContent = success;
-            await load();
+            await refresh(true);
         }
     } catch (error) {
         if (active === id) ui.status.textContent = error.message;
@@ -171,8 +198,17 @@ ui.sample.addEventListener("click", () => operate(
     (path) => request(path + "/demo", {}),
     "Đã nạp tin mẫu. Mỗi cuộc trò chuyện chỉ có một tin mẫu.",
 ));
+ui.input.addEventListener("compositionstart", () => { composing = true; });
+ui.input.addEventListener("compositionend", () => { composing = false; });
+ui.input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && (composing || event.isComposing || event.keyCode === 229)) {
+        imeEnter = true;
+        setTimeout(() => { imeEnter = false; }, 0);
+    }
+});
 ui.form.addEventListener("submit", async (event) => {
     event.preventDefault();
+    if (composing || imeEnter) return;
     const text = ui.input.value;
     if (!text.trim()) {
         ui.status.textContent = "Nhập tin nhắn trước khi gửi.";
@@ -187,6 +223,7 @@ ui.form.addEventListener("submit", async (event) => {
 document.addEventListener("visibilitychange", () => {
     if (!document.hidden) refresh();
 });
+window.addEventListener("online", () => refresh());
 refresh();
 setInterval(() => {
     if (!document.hidden) refresh();

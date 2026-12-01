@@ -15,7 +15,7 @@ Mở địa chỉ mà Kola in ra. Trên Windows, Kola mặc định mở trình 
 - Chọn hoặc tìm một cuộc trò chuyện trong danh sách.
 - Soạn tin và bấm **Gửi**. Tin chỉ được lưu trong bộ nhớ của tiến trình.
 - Bấm **Nhận tin mẫu**. Mỗi hội thoại có một sự kiện nhận cố định để thử xử lý trùng lặp.
-- Mở địa chỉ đã in trong hai tab cùng máy để xem cùng một hộp thư. Các tab hiện đồng bộ bằng polling; đây không phải đồng bộ nhiều thiết bị.
+- Mở địa chỉ đã in trong hai tab cùng máy để xem cùng một hộp thư. Các tab kiểm tra thay đổi bằng một yêu cầu có điều kiện và tự tải lại dữ liệu khi có mạng. Đây không phải đồng bộ nhiều thiết bị.
 - Kola giới hạn lịch sử ở 100 tin/hội thoại và đặt lại toàn bộ dữ liệu khi tắt. Không đặt bản này sau reverse proxy hay mở cổng ra mạng: bản demo không có xác thực.
 
 ## Kiểm tra và cấu trúc

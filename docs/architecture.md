@@ -27,3 +27,11 @@ flowchart LR
 4. Mục tiêu 50× ít dòng không thể xác nhận bằng số dòng mã đã biên dịch. Nếu có nguồn gốc hợp lệ và cùng phạm vi tính năng, dùng cùng một công cụ đếm, loại mã sinh tự động, vendor và test ở cả hai bên.
 
 Không có triển khai công khai hoặc kết quả so sánh 10× trong phiên bản này.
+
+## Tải dữ liệu khi không có thay đổi
+
+Giao diện dùng một snapshot chứa danh sách và hội thoại đang mở. Server trả `304 Not Modified` không có thân phản hồi khi bản đã xem vẫn còn mới, trước khi sao chép lịch sử hoặc tạo JSON. Giao diện tải lại lúc trình duyệt báo có mạng; polling vẫn dự phòng. Xác nhận đã đọc chỉ áp dụng tới phiên bản tin vừa thấy để tránh đánh dấu một tin vừa đến nhưng chưa hiển thị.
+
+Bài thử Chromium bao gồm mất mạng ở một cửa sổ, phục hồi không phải tải lại thủ công, không nhân đôi tin, bộ đếm chưa đọc và Enter đang ghép dấu. Sự kiện gõ dấu được mô phỏng; vẫn cần kiểm tra với bộ gõ thật trên Windows. Giao diện chỉ đồng bộ các cửa sổ dùng chung một tiến trình cục bộ, không đồng bộ nhiều thiết bị.
+
+Để đo lưu lượng, chạy `python tests/browser_demo.py <tệp-thực-thi> --measure-idle`. Bài thử nạp 100 tin giả và đếm GET, phản hồi 304 và byte thân phản hồi trong một cửa sổ đo 7,65 giây sau khi tải ban đầu. Chỉ số này không bao gồm HTTP header, không phải phép đo RAM/CPU và không so trực tiếp với ứng dụng nhắn tin đầy đủ.

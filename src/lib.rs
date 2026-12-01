@@ -1,12 +1,13 @@
 use std::{
     collections::HashSet,
     sync::{Arc, Mutex},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Path, State, rejection::JsonRejection},
-    http::{StatusCode, Uri, header},
+    http::{HeaderMap, StatusCode, Uri, header},
     middleware::{self, Next},
     response::{Html, IntoResponse, Response},
     routing::{get, post},
@@ -96,6 +97,7 @@ enum ChatError {
     Missing,
     InvalidText,
     InvalidRequest,
+    Outdated,
 }
 
 impl IntoResponse for ChatError {
@@ -107,6 +109,7 @@ impl IntoResponse for ChatError {
                 "Tin nhắn cần từ 1 đến 2.000 ký tự.",
             ),
             Self::InvalidRequest => (StatusCode::BAD_REQUEST, "Yêu cầu không hợp lệ."),
+            Self::Outdated => (StatusCode::CONFLICT, "Có tin mới. Hộp thư sẽ tải lại."),
         };
         #[derive(Serialize)]
         struct ErrorBody {
@@ -120,6 +123,8 @@ struct Inbox {
     threads: Vec<Thread>,
     next_id: u64,
     received: HashSet<(u32, u64)>,
+    revision: u64,
+    epoch: u128,
 }
 
 impl Inbox {
@@ -142,6 +147,11 @@ impl Inbox {
             .into(),
             next_id: 1,
             received: HashSet::new(),
+            revision: 0,
+            epoch: SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos(),
         };
         for (thread, mine, text) in [
             (4, false, "Cuối tuần cà phê nhé?"),
@@ -201,6 +211,7 @@ impl Inbox {
         }
         thread.messages.push(message.clone());
         self.next_id += 1;
+        self.revision += 1;
         Ok(message)
     }
 
@@ -241,6 +252,7 @@ pub fn app() -> Router {
                 )
             }),
         )
+        .route("/api/snapshot/{id}", get(snapshot))
         .route("/api/threads", get(list))
         .route("/api/threads/{id}", get(open))
         .route("/api/threads/{id}/read", post(mark_read))
@@ -259,13 +271,71 @@ async fn open(State(inbox): State<Shared>, Path(id): Path<u32>) -> Result<Json<T
     Ok(Json(inbox.lock().unwrap().thread(id)?.clone()))
 }
 
+// The current selection is part of the representation. Zero requests the default thread.
+async fn snapshot(
+    State(inbox): State<Shared>,
+    Path(id): Path<u32>,
+    headers: HeaderMap,
+) -> Result<Response, ChatError> {
+    #[derive(Serialize)]
+    struct Snapshot {
+        threads: Vec<Summary>,
+        thread: Thread,
+    }
+    let mut inbox = inbox.lock().unwrap();
+    let tag = format!(r#""{}-{}-{id}""#, inbox.epoch, inbox.revision);
+    let unchanged = headers.get_all(header::IF_NONE_MATCH).iter().any(|value| {
+        value.to_str().is_ok_and(|value| {
+            value.split(',').any(|candidate| {
+                let candidate = candidate.trim();
+                candidate == "*" || candidate.strip_prefix("W/").unwrap_or(candidate) == tag
+            })
+        })
+    });
+    if id != 0 {
+        inbox.thread(id)?;
+    }
+    let validator = [(header::ETAG, tag)];
+    if unchanged {
+        return Ok((StatusCode::NOT_MODIFIED, validator).into_response());
+    }
+    let threads = inbox.summaries();
+    let id = if id == 0 {
+        threads.first().ok_or(ChatError::Missing)?.id
+    } else {
+        id
+    };
+    let thread = inbox.thread(id)?.clone();
+    drop(inbox);
+    Ok((validator, Json(Snapshot { threads, thread })).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MarkRead {
+    through: Option<u64>,
+}
+
 async fn mark_read(
     State(inbox): State<Shared>,
     Path(id): Path<u32>,
-    body: Result<Json<Empty>, JsonRejection>,
+    body: Result<Json<MarkRead>, JsonRejection>,
 ) -> Result<StatusCode, ChatError> {
-    let _ = body.map_err(reject_json)?;
-    inbox.lock().unwrap().thread(id)?.unread = 0;
+    let Json(body) = body.map_err(reject_json)?;
+    let mut inbox = inbox.lock().unwrap();
+    let thread = inbox.thread(id)?;
+    if let Some(through) = body.through
+        && thread
+            .messages
+            .last()
+            .is_some_and(|message| message.id != through)
+    {
+        return Err(ChatError::Outdated);
+    }
+    if thread.unread != 0 {
+        thread.unread = 0;
+        inbox.revision += 1;
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 
